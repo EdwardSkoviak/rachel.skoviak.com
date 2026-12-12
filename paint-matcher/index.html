@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SW to Pantone matcher</title>
+<meta name="claude:search" content="A color matching tool that takes a Sherwin-Williams paint color, by name, SW number or hex code, and finds the closest Pantone colors. It compares against Pantone Fashion, Home and Interiors TCX, Solid Coated and Solid Uncoated sets using a Delta E 2000 score. Big side-by-side paint chips show the paint and the Pantone match together, like a paint-to-Pantone cross reference or color converter.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#141414);--ink:light-dark(#1b1b1b,#f2f2f0);--mute:light-dark(#5f5f5c,#a8a8a3);--line:light-dark(#e3e2de,#2e2e2c);--panel:light-dark(#f4f3f0,#1e1e1d);--acc:light-dark(#1f4fd8,#7d9bff);--g:light-dark(#15803d,#4ade80);--y:light-dark(#a16207,#facc15);--o:light-dark(#c2410c,#fb923c);--r:light-dark(#b91c1c,#f87171)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,-apple-system,sans-serif;overflow-x:clip}
+.band{padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+header{padding-top:clamp(18px,3vw,36px);padding-bottom:14px}
+h1{font:800 clamp(30px,5vw,48px)/1.05 Archivo,Inter,sans-serif;margin:0 0 6px;letter-spacing:-.01em}
+.sub{margin:0;color:var(--mute);max-width:62ch}
+.find{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;margin-top:18px;position:relative}
+label{font-weight:600;font-size:14px;display:block;margin-bottom:4px}
+input[type=text]{width:100%;height:48px;font:16px Inter,sans-serif;padding:0 14px;border:1.5px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
+input[type=text]:focus,button:focus-visible,.opt:focus-visible{outline:3px solid var(--acc);outline-offset:1px;border-color:var(--acc)}
+.hexbox{display:flex;gap:8px;align-items:flex-end}
+.hexbox input[type=text]{width:9.5em}
+input[type=color]{width:48px;height:48px;padding:0;border:1.5px solid var(--line);border-radius:10px;background:none;cursor:pointer}
+#sugg{position:absolute;z-index:5;left:0;right:0;top:100%;margin:4px 0 0;padding:4px;list-style:none;background:var(--bg);border:1.5px solid var(--line);border-radius:10px;box-shadow:0 10px 30px rgb(0 0 0/.15)}
+#sugg[hidden]{display:none}
+.opt{display:flex;gap:10px;align-items:center;padding:8px 10px;border-radius:8px;cursor:pointer;min-height:44px}
+.opt[aria-selected=true],.opt:hover{background:var(--panel)}
+.dot{width:28px;height:28px;border-radius:6px;flex:none;box-shadow:inset 0 0 0 1px rgb(0 0 0/.12)}
+.opt b{font-weight:600}.opt span{color:var(--mute);font-size:14px}
+.hero{display:grid;grid-template-columns:1fr 1fr;min-height:clamp(220px,42vh,420px);margin-top:18px}
+.chip{position:relative;padding:clamp(14px,2.5vw,28px);display:flex;flex-direction:column;justify-content:flex-end;transition:background-color .25s}
+.chip.light{color:#1b1b1b}.chip.dark{color:#fafaf7}
+.chip small{font-size:14px;opacity:.8;display:block}
+.chip strong{font:700 clamp(20px,3vw,32px)/1.1 Archivo,Inter,sans-serif;display:block;margin:2px 0}
+.chip code{font:500 14px Inter,sans-serif;opacity:.85}
+.score{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:baseline;padding:14px 0 4px}
+.score .n{font:800 clamp(26px,4vw,40px)/1 Archivo,Inter,sans-serif}
+.score .v{font-weight:600;font-size:18px}
+.score .h{color:var(--mute);font-size:14px}
+.g{color:var(--g)}.y{color:var(--y)}.o{color:var(--o)}.r{color:var(--r)}
+.note{font-size:14px;color:var(--mute);margin:4px 0 0}
+.sets{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:clamp(16px,3vw,32px);padding-top:28px;padding-bottom:20px}
+h2{font:700 21px/1.2 Archivo,Inter,sans-serif;margin:0}
+.sets p{margin:2px 0 10px;color:var(--mute);font-size:14px}
+.row{display:grid;grid-template-columns:72px minmax(0,1fr) auto;gap:12px;align-items:center;width:100%;text-align:left;padding:8px;border:1.5px solid transparent;border-radius:12px;background:none;color:inherit;font:inherit;cursor:pointer;min-height:60px}
+.row:hover{background:var(--panel)}
+.row.on{border-color:var(--acc);background:var(--panel)}
+.pair{display:flex;height:44px;border-radius:8px;overflow:hidden;box-shadow:inset 0 0 0 1px rgb(0 0 0/.1)}
+.pair i{flex:1}
+.row b{display:block;font-weight:600;line-height:1.25}
+.row span{display:block;color:var(--mute);font-size:14px;line-height:1.3}
+.row em{font-style:normal;text-align:right;font-weight:600;font-size:15px;line-height:1.2}
+.row em small{display:block;font-weight:500;font-size:13px}
+.tools{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.btn{height:44px;padding:0 16px;border-radius:10px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);font:600 15px Inter,sans-serif;cursor:pointer}
+.btn:hover{border-color:var(--ink)}
+#sw-near{margin-top:10px}
+#sw-near[hidden]{display:none}
+footer{border-top:1px solid var(--line);margin-top:20px;padding-top:18px;padding-bottom:36px;color:var(--mute);font-size:14px}
+footer p{margin:0 0 8px;max-width:80ch}
+#msg{min-height:1.4em;font-size:14px;color:var(--mute);margin:6px 0 0}
+@media(max-width:600px){.find{grid-template-columns:1fr}.hero{grid-template-columns:1fr;min-height:0}.chip{min-height:150px}}
+@media(prefers-reduced-motion:reduce){.chip{transition:none}}
+</style>
+</head>
+<body>
+<header class="band"><div class="wrap">
+  <h1>Sherwin-Williams to Pantone</h1>
+  <p class="sub">Type a Sherwin-Williams color name or SW number to see the closest Pantone colors, or enter any hex code.</p>
+  <div class="find">
+    <div>
+      <label for="q">Sherwin-Williams color</label>
+      <input type="text" id="q" placeholder="Agreeable Gray or SW 7029" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="sugg" aria-autocomplete="list">
+      <ul id="sugg" role="listbox" hidden></ul>
+    </div>
+    <div>
+      <label for="hex">Or a hex code</label>
+      <div class="hexbox">
+        <input type="text" id="hex" placeholder="#D1CBC1" autocomplete="off" spellcheck="false" maxlength="7">
+        <input type="color" id="pick" aria-label="Pick a color" value="#d1cbc1">
+      </div>
+    </div>
+  </div>
+  <p id="msg" aria-live="polite">Loading colors…</p>
+</div></header>
+
+<main>
+  <section class="band"><div class="wrap">
+    <div class="hero" id="hero">
+      <div class="chip light" id="left"><small id="l-k">Sherwin-Williams</small><strong id="l-n">&nbsp;</strong><code id="l-c">&nbsp;</code></div>
+      <div class="chip light" id="right"><small id="r-k">Closest Pantone</small><strong id="r-n">&nbsp;</strong><code id="r-c">&nbsp;</code></div>
+    </div>
+    <div class="score" id="score"></div>
+    <div class="tools">
+      <button class="btn" id="copy" type="button">Copy Pantone code</button>
+    </div>
+    <div id="sw-near" hidden></div>
+    <p class="note">Matches are approximate, because they compare on-screen color values. Check against a physical Pantone guide or chip before you order.</p>
+  </div></section>
+
+  <section class="band"><div class="wrap sets" id="sets"></div></section>
+</main>
+
+<footer class="band"><div class="wrap">
+  <p><b>How close is close?</b> The score is Delta E 2000, the standard measure of how different two colors look. Under 1 most people can't tell them apart, under 2 is very close, under 3.5 is close, and above 6 the difference is obvious.</p>
+  <p>Colors on file: <span id="counts">loading</span>. Sherwin-Williams values come from the open colornerd library and match the hex codes Sherwin-Williams publishes. Pantone values are public on-screen approximations from the open pantone-tcx and pantoner libraries; Pantone's official libraries are licensed, and some newer Pantone and Sherwin-Williams colors may be missing.</p>
+</div></footer>
+
+<script>
+{
+// core: hex -> Lab (D65), CIEDE2000, search helpers
+const hexOk = s => /^#?[0-9a-f]{6}$/i.test(s.trim()) || /^#?[0-9a-f]{3}$/i.test(s.trim());
+function normHex(s) {
+  s = s.trim().replace(/^#/, '').toUpperCase();
+  if (s.length === 3) s = s.split('').map(c => c + c).join('');
+  return s;
+}
+function lab(hex) {
+  const v = [0, 2, 4].map(i => parseInt(hex.slice(i, i + 2), 16) / 255)
+    .map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  const [r, g, b] = v;
+  const x = (r * 0.4124564 + g * 0.3575761 + b * 0.1804375) / 0.95047;
+  const y = (r * 0.2126729 + g * 0.7151522 + b * 0.0721750);
+  const z = (r * 0.0193339 + g * 0.1191920 + b * 0.9503041) / 1.08883;
+  const f = t => t > 216 / 24389 ? Math.cbrt(t) : (24389 / 27 * t + 16) / 116;
+  const fx = f(x), fy = f(y), fz = f(z);
+  return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)];
+}
+function de2000(a, b) {
+  const [L1, a1, b1] = a, [L2, a2, b2] = b;
+  const rad = Math.PI / 180, deg = 180 / Math.PI;
+  const C1 = Math.hypot(a1, b1), C2 = Math.hypot(a2, b2), Cb = (C1 + C2) / 2;
+  const G = 0.5 * (1 - Math.sqrt(Cb ** 7 / (Cb ** 7 + 25 ** 7)));
+  const ap1 = (1 + G) * a1, ap2 = (1 + G) * a2;
+  const Cp1 = Math.hypot(ap1, b1), Cp2 = Math.hypot(ap2, b2);
+  const hp = (x, y) => { if (x === 0 && y === 0) return 0; const h = Math.atan2(y, x) * deg; return h < 0 ? h + 360 : h; };
+  const h1 = hp(ap1, b1), h2 = hp(ap2, b2);
+  const dL = L2 - L1, dC = Cp2 - Cp1;
+  let dh = 0;
+  if (Cp1 * Cp2 !== 0) { dh = h2 - h1; if (dh > 180) dh -= 360; else if (dh < -180) dh += 360; }
+  const dH = 2 * Math.sqrt(Cp1 * Cp2) * Math.sin(dh / 2 * rad);
+  const Lb = (L1 + L2) / 2, Cpb = (Cp1 + Cp2) / 2;
+  let hb = h1 + h2;
+  if (Cp1 * Cp2 !== 0) { if (Math.abs(h1 - h2) > 180) hb += h1 + h2 < 360 ? 360 : -360; hb /= 2; }
+  const T = 1 - 0.17 * Math.cos((hb - 30) * rad) + 0.24 * Math.cos(2 * hb * rad)
+    + 0.32 * Math.cos((3 * hb + 6) * rad) - 0.20 * Math.cos((4 * hb - 63) * rad);
+  const dTh = 30 * Math.exp(-(((hb - 275) / 25) ** 2));
+  const Rc = 2 * Math.sqrt(Cpb ** 7 / (Cpb ** 7 + 25 ** 7));
+  const Sl = 1 + 0.015 * ((Lb - 50) ** 2) / Math.sqrt(20 + ((Lb - 50) ** 2));
+  const Sc = 1 + 0.045 * Cpb, Sh = 1 + 0.015 * Cpb * T;
+  const Rt = -Math.sin(2 * dTh * rad) * Rc;
+  return Math.sqrt((dL / Sl) ** 2 + (dC / Sc) ** 2 + (dH / Sh) ** 2 + Rt * (dC / Sc) * (dH / Sh));
+}
+function verdict(d) {
+  if (d < 1) return ['Nearly identical', 'g'];
+  if (d < 2) return ['Very close', 'g'];
+  if (d < 3.5) return ['Close', 'y'];
+  if (d < 6) return ['Noticeably different', 'o'];
+  return ['Rough match', 'r'];
+}
+function nearest(target, list, n) {
+  const t = lab(target);
+  return list.map(c => ({ c, d: de2000(t, c.lab) })).sort((x, y) => x.d - y.d).slice(0, n);
+}
+const fold = s => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+function searchSW(q, sw) {
+  const f = fold(q);
+  if (!f) return [];
+  const num = f.replace(/^sw ?/, '').replace(/ /g, '');
+  const out = [];
+  for (const c of sw) {
+    let s = -1;
+    const cn = c.code.slice(3);
+    if (/^\d+$/.test(num)) {
+      if (cn === num.padStart(4, '0')) s = 100;
+      else if (cn.startsWith(num)) s = 60;
+      else if (cn.includes(num)) s = 30;
+    }
+    const nm = c.key;
+    if (nm === f) s = Math.max(s, 95);
+    else if (nm.startsWith(f)) s = Math.max(s, 80);
+    else if ((' ' + nm).includes(' ' + f)) s = Math.max(s, 70);
+    else if (nm.includes(f)) s = Math.max(s, 40);
+    if (s >= 0) out.push([s, c]);
+  }
+  return out.sort((a, b) => b[0] - a[0] || a[1].code.localeCompare(b[1].code)).slice(0, 8).map(x => x[1]);
+}
+function prep(rows) {
+  const sets = { sw: [], tcx: [], c: [], u: [] };
+  for (const [s, code, name, hex] of rows) sets[s].push({ s, code, name, hex, lab: lab(hex), key: fold(name) });
+  return sets;
+}
+
+const SETS = [
+  ['tcx', 'Pantone TCX', 'Fashion, Home + Interiors cotton. Best for paint, fabric and decor.'],
+  ['c', 'Pantone Solid Coated', 'Print ink on coated (glossy) paper.'],
+  ['u', 'Pantone Solid Uncoated', 'Print ink on uncoated (matte) paper.']
+];
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const isLight = hex => lab(hex)[0] > 60;
+let data = null, cur = null, pick = null, results = {}, sel = -1, shown = [];
+
+function store(k, v) { try { localStorage.setItem('swp-' + k, v); } catch (e) {} }
+function load(k) { try { return localStorage.getItem('swp-' + k); } catch (e) { return null; } }
+
+function paint(el, hex) { el.style.backgroundColor = '#' + hex; el.className = 'chip ' + (isLight(hex) ? 'light' : 'dark'); }
+
+function show(src) {
+  cur = src;
+  results = {};
+  for (const [s] of SETS) results[s] = nearest(src.hex, data[s], 5);
+  let best = null;
+  for (const [s] of SETS) for (const r of results[s]) if (!best || r.d < best.d) best = r;
+  pick = results.tcx[0];
+  if (best.d < pick.d - 1) pick = best;
+  paint($('left'), src.hex);
+  $('l-k').textContent = src.code ? 'Sherwin-Williams' : 'Your color';
+  $('l-n').textContent = src.code ? src.name : '#' + src.hex;
+  $('l-c').textContent = src.code ? src.code + ' · #' + src.hex : 'Hex code';
+  const nr = $('sw-near');
+  if (!src.code) {
+    const n = nearest(src.hex, data.sw, 3);
+    nr.hidden = false;
+    nr.innerHTML = '<p class="note" style="margin-bottom:6px">Closest Sherwin-Williams paints to this hex:</p>' + n.map((r, i) =>
+      `<button class="row" type="button" data-sw="${i}"><span class="pair"><i style="background:#${esc(src.hex)}"></i><i style="background:#${esc(r.c.hex)}"></i></span><span><b>${esc(r.c.name)}</b><span>${esc(r.c.code)}</span></span><em class="${verdict(r.d)[1]}">${r.d.toFixed(1)}<small>${verdict(r.d)[0]}</small></em></button>`).join('');
+    nr.querySelectorAll('[data-sw]').forEach(b => b.onclick = () => { const c = n[+b.dataset.sw].c; pickSW(c); });
+  } else nr.hidden = true;
+  drawSets();
+  drawPick();
+}
+
+function drawPick() {
+  const c = pick.c, setName = SETS.find(x => x[0] === c.s)[1];
+  paint($('right'), c.hex);
+  $('r-k').textContent = setName;
+  $('r-n').textContent = c.name ? c.code + ' ' + c.name : c.code;
+  $('r-c').textContent = '#' + c.hex;
+  const [v, k] = verdict(pick.d);
+  $('score').innerHTML = `<span class="n ${k}">${pick.d.toFixed(1)}</span><span class="v ${k}">${esc(v)}</span><span class="h">Delta E 2000 score. Lower means closer.</span>`;
+  document.querySelectorAll('.row[data-s]').forEach(b => b.classList.toggle('on', b.dataset.s === c.s && results[c.s][+b.dataset.i].c === c));
+  $('copy').textContent = 'Copy ' + c.code;
+}
+
+function drawSets() {
+  $('sets').innerHTML = SETS.map(([s, name, about]) => `<div><h2>${esc(name)}</h2><p>${esc(about)}</p>` +
+    results[s].map((r, i) => {
+      const [v, k] = verdict(r.d);
+      return `<button class="row" type="button" data-s="${s}" data-i="${i}"><span class="pair"><i style="background:#${esc(cur.hex)}"></i><i style="background:#${esc(r.c.hex)}"></i></span><span><b>${esc(r.c.code)}</b><span>${esc(r.c.name ? r.c.name + ' · ' : '')}#${esc(r.c.hex)}</span></span><em class="${k}">${r.d.toFixed(1)}<small>${esc(v)}</small></em></button>`;
+    }).join('') + '</div>').join('');
+  document.querySelectorAll('.row[data-s]').forEach(b => b.onclick = () => {
+    pick = results[b.dataset.s][+b.dataset.i];
+    drawPick();
+    $('hero').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'nearest' });
+  });
+}
+
+function pickSW(c) {
+  $('q').value = c.code + ' ' + c.name;
+  $('hex').value = '';
+  $('pick').value = '#' + c.hex.toLowerCase();
+  closeSugg();
+  store('last', c.code);
+  $('msg').textContent = '';
+  show(c);
+}
+
+function useHex(h) {
+  const hex = normHex(h);
+  $('pick').value = '#' + hex.toLowerCase();
+  store('last', '#' + hex);
+  $('msg').textContent = '';
+  show({ hex });
+}
+
+function closeSugg() { $('sugg').hidden = true; $('q').setAttribute('aria-expanded', 'false'); sel = -1; }
+function drawSugg() {
+  const ul = $('sugg');
+  if (!shown.length) {
+    closeSugg();
+    $('msg').textContent = $('q').value.trim() ? 'No Sherwin-Williams color matches that. Try part of the name, the number, or a hex code.' : '';
+    return;
+  }
+  $('msg').textContent = '';
+  ul.innerHTML = shown.map((c, i) => `<li class="opt" role="option" id="o${i}" aria-selected="${i === sel}" data-i="${i}"><span class="dot" style="background:#${esc(c.hex)}"></span><span><b>${esc(c.name)}</b> <span>${esc(c.code)}</span></span></li>`).join('');
+  ul.hidden = false;
+  $('q').setAttribute('aria-expanded', 'true');
+  $('q').setAttribute('aria-activedescendant', sel >= 0 ? 'o' + sel : '');
+  ul.querySelectorAll('.opt').forEach(li => li.onmousedown = e => { e.preventDefault(); pickSW(shown[+li.dataset.i]); });
+}
+
+$('q').addEventListener('input', () => {
+  if (!data) return;
+  shown = searchSW($('q').value, data.sw);
+  sel = shown.length ? 0 : -1;
+  drawSugg();
+});
+$('q').addEventListener('keydown', e => {
+  if (!shown.length || $('sugg').hidden) {
+    if (e.key === 'Enter' && hexOk($('q').value)) useHex($('q').value);
+    return;
+  }
+  if (e.key === 'ArrowDown') { sel = (sel + 1) % shown.length; drawSugg(); e.preventDefault(); }
+  else if (e.key === 'ArrowUp') { sel = (sel - 1 + shown.length) % shown.length; drawSugg(); e.preventDefault(); }
+  else if (e.key === 'Enter') { if (sel >= 0) pickSW(shown[sel]); e.preventDefault(); }
+  else if (e.key === 'Escape') closeSugg();
+});
+$('q').addEventListener('blur', () => setTimeout(closeSugg, 120));
+$('q').addEventListener('focus', () => { if (data && $('q').value.trim()) { shown = searchSW($('q').value, data.sw); sel = 0; drawSugg(); } });
+$('hex').addEventListener('input', () => {
+  const v = $('hex').value;
+  if (/^#?([0-9a-f]{6})$/i.test(v.trim())) useHex(v);
+  else if (v.trim().replace('#', '').length >= 6) $('msg').textContent = 'A hex code is 6 characters, 0 to 9 and A to F, like #D1CBC1.';
+});
+$('pick').addEventListener('input', () => { $('hex').value = $('pick').value.toUpperCase(); useHex($('pick').value); });
+$('copy').addEventListener('click', () => {
+  if (!pick) return;
+  const t = pick.c.code + (pick.c.name ? ' ' + pick.c.name : '');
+  navigator.clipboard.writeText(t).then(() => { $('copy').textContent = 'Copied ' + pick.c.code; })
+    .catch(() => { $('msg').textContent = 'Copy didn’t work here. The code is ' + t + '.'; });
+});
+
+fetch('colors.json').then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(rows => {
+  data = prep(rows);
+  const n = k => data[k].length.toLocaleString();
+  $('counts').textContent = `${n('sw')} Sherwin-Williams, ${n('tcx')} Pantone TCX, ${n('c')} Solid Coated and ${n('u')} Solid Uncoated`;
+  $('msg').textContent = '';
+  const last = load('last');
+  if (last && last[0] === '#' && hexOk(last)) { $('hex').value = last; useHex(last); return; }
+  const c = data.sw.find(x => x.code === last) || data.sw.find(x => x.code === 'SW 7029');
+  pickSW(c);
+}).catch(() => { $('msg').textContent = 'The color list didn’t load. Try reloading the page.'; });
+}
+</script>
+</body>
+</html>
